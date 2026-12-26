@@ -215,6 +215,7 @@ Upgrading from 2.1.3 or older: the old format (`'your_key_name' => 'auth_token_v
 * security: display names, content warnings, preview cards and media descriptions are shown as text, so they can no longer inject scripts
 * security: post content and link previews are cleaned with DOMPurify (bundled), and only http(s) links are used - a feed pointed at an untrusted server can no longer inject scripts
 * security: server-side requests use WordPress' safe HTTP API and never follow redirects; PHP curl is no longer required
+* fix: cached and authenticated feeds now also load on sites without pretty permalinks (they failed with a 404 before)
 * note: clear your page cache after updating, and if you use auth, create a new Mastodon access token
 * thank you Sean Durnin (gidibao) for the responsible disclosure
 
