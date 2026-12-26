@@ -168,15 +168,25 @@
      * your_key_name = Any string you like. The key is used in the shortcode instead of the auth token.
      *                 that way there is no risk of exposing the auth token to website visitors
      * 
-     * auth_token_value = The actual auth token from your Mastodon app. Can be created in your
-     *                    Mastodon instance > Settings > Development.
-     *                    https://yourinstance.example.org/settings/applications
+     * instance = The Mastodon instance the token belongs to (same value as the shortcode's "instance").
+     *            The token is only ever sent to this instance. A shortcode that combines the key
+     *            with a different instance shows an error instead.
      * 
-     *                    Create a new application with scope "read:statuses" only.
+     * token = The actual auth token from your Mastodon app. Can be created in your
+     *         Mastodon instance > Settings > Development.
+     *         https://yourinstance.example.org/settings/applications
      * 
-     *                    Once the application is created you'll see "Client key", "Client secret",
-     *                    and "Your access token". "Your access token" is what we want.
+     *         Create a new application with scope "read:statuses" only.
+     * 
+     *         Once the application is created you'll see "Client key", "Client secret",
+     *         and "Your access token". "Your access token" is what we want.
+     * 
+     * The old format ('your_key_name' => 'auth_token_value') still works, but only together with
+     * INCLUDE_MASTODON_FEED_DEFAULT_INSTANCE, and only for that instance.
      */
     define('INCLUDE_MASTODON_FEED_AUTH', [
-      'your_key_name' => 'auth_token_value',
+      'your_key_name' => [
+        'instance' => 'example.org',
+        'token' => 'auth_token_value',
+      ],
     ]);

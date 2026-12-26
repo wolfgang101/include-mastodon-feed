@@ -201,6 +201,43 @@ function sign_feed_url($url, $auth = '') {
   return wp_hash('include-mastodon-feed|' . $auth . '|' . $url);
 }
 
+// "https://Example.org/" -> "example.org", so config values and shortcode attributes compare equal
+function normalize_instance($instance) {
+  $instance = strtolower(trim((string) $instance));
+  $instance = preg_replace('#^https?://#', '', $instance);
+  return rtrim($instance, '/');
+}
+
+/*
+ * Looks up an entry of INCLUDE_MASTODON_FEED_AUTH.
+ * Each token is tied to one instance and is never sent anywhere else:
+ *   'mykey' => ['instance' => 'example.org', 'token' => '...']
+ * The old format ('mykey' => '...') is still accepted, tied to INCLUDE_MASTODON_FEED_DEFAULT_INSTANCE.
+ * Returns ['instance' => ..., 'token' => ...] or an error message.
+ */
+function get_auth_config($key) {
+  if(!defined('INCLUDE_MASTODON_FEED_AUTH') || !is_array(INCLUDE_MASTODON_FEED_AUTH)) {
+    return 'missing configuration (auth)';
+  }
+  if(!is_string($key) || '' === $key || !isset(INCLUDE_MASTODON_FEED_AUTH[$key])) {
+    return 'missing configuration (auth reference "' . sanitize_text_field((string) $key) . '")';
+  }
+  $entry = INCLUDE_MASTODON_FEED_AUTH[$key];
+  if(is_string($entry)) {
+    if(false === INCLUDE_MASTODON_FEED_DEFAULT_INSTANCE || '' === normalize_instance(INCLUDE_MASTODON_FEED_DEFAULT_INSTANCE)) {
+      return 'auth reference "' . sanitize_text_field($key) . '" uses the old configuration format - add the instance it belongs to (see config-example.php)';
+    }
+    $entry = ['instance' => INCLUDE_MASTODON_FEED_DEFAULT_INSTANCE, 'token' => $entry];
+  }
+  if(!is_array($entry) || empty($entry['instance']) || empty($entry['token']) || !is_string($entry['instance']) || !is_string($entry['token'])) {
+    return 'invalid configuration (auth reference "' . sanitize_text_field($key) . '" needs "instance" and "token")';
+  }
+  return [
+    'instance' => normalize_instance($entry['instance']),
+    'token' => sanitize_text_field($entry['token']),
+  ];
+}
+
 function get_user_agent() {
   $userAgent = '';
   if(defined('INCLUDE_MASTODON_FEED_USER_AGENT')) {
@@ -229,14 +266,19 @@ function handle_feed_auth_request(\WP_REST_Request $request) {
       'User-Agent: ' . get_user_agent(),
     ];
     if(!empty($auth)) {
-      if(defined('INCLUDE_MASTODON_FEED_AUTH') && is_array(INCLUDE_MASTODON_FEED_AUTH) && isset(INCLUDE_MASTODON_FEED_AUTH[$auth])) {
-        $authToken = sanitize_text_field(INCLUDE_MASTODON_FEED_AUTH[$auth]);
-        $options[] = 'Authorization: Bearer ' . $authToken;
-        $cacheKey .=  '_' . md5($auth.$authToken);
-      }
-      else {
+      $authConfig = get_auth_config($auth);
+      if(!is_array($authConfig)) {
         return new \WP_Error('invalid_request', 'Auth token for key not found: ' . $auth, ['status' => 403]);
       }
+      // only ever send the token to the instance it belongs to, and only over https
+      $urlParts = wp_parse_url($url);
+      $urlInstance = strtolower(($urlParts['host'] ?? '') . (isset($urlParts['port']) ? ':' . $urlParts['port'] : ''));
+      if('https' !== strtolower($urlParts['scheme'] ?? '') || $urlInstance !== $authConfig['instance']) {
+        return new \WP_Error('invalid_request', 'Auth token is not configured for this instance.', ['status' => 403]);
+      }
+      $authToken = $authConfig['token'];
+      $options[] = 'Authorization: Bearer ' . $authToken;
+      $cacheKey .=  '_' . md5($auth.$authToken);
     }
 
     $response = cache_get($cacheKey);
@@ -501,19 +543,16 @@ function display_feed($atts) {
 
   $isAuth = false;
   if(false !== filter_var($atts['auth'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE)) {
-    if(defined('INCLUDE_MASTODON_FEED_AUTH')) {
-      if(is_array(INCLUDE_MASTODON_FEED_AUTH) && isset(INCLUDE_MASTODON_FEED_AUTH[$atts['auth']])) {
-        $isAuth = true;
-        if (!function_exists('curl_init')) {
-          return 'webserver does not suppport PHP CURL - it is needed when using auth';
-        }
-      }
-      else {
-        return error('missing configuration (auth reference "' . sanitize_text_field($atts['auth']) . '")');
-      }
+    $authConfig = get_auth_config($atts['auth']);
+    if(!is_array($authConfig)) {
+      return error(esc_html($authConfig));
     }
-    else {
-      return error('missing configuration (auth)');
+    if(normalize_instance($atts['instance']) !== $authConfig['instance']) {
+      return error('auth reference "' . esc_html(sanitize_text_field($atts['auth'])) . '" is not configured for instance "' . esc_html(sanitize_text_field($atts['instance'])) . '"');
+    }
+    $isAuth = true;
+    if (!function_exists('curl_init')) {
+      return 'webserver does not suppport PHP CURL - it is needed when using auth';
     }
   }
 

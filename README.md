@@ -164,5 +164,18 @@ If your Mastodon server needs API authentication you can use the `auth` paramete
 
 1. Log into your Mastodon instance and go to Settings > Development (https://yourinstance.example.org/settings/applications)
 2. Create a new Application (any name, only check one single scope `read:statuses`)
-3. Add the `auth` mapping configuration to your `wp-config.php` (See very bottom of [config-example.php](plugin/config-example.php))
-4. Add your custom `auth` reference to your shortcode
+3. Add the `auth` mapping configuration to your `wp-config.php` (See very bottom of [config-example.php](plugin/config-example.php)):
+   ```php
+   define('INCLUDE_MASTODON_FEED_AUTH', [
+     'your_key_name' => [
+       'instance' => 'example.org',
+       'token' => 'auth_token_value',
+     ],
+   ]);
+   ```
+4. Add your custom `auth` reference to your shortcode, together with the same `instance`
+
+Each token is tied to its `instance` and is never sent to any other server.
+
+> Upgrading from 2.1.3 or older: the old format (`'your_key_name' => 'auth_token_value'`) still works, but only if
+> `INCLUDE_MASTODON_FEED_DEFAULT_INSTANCE` is set, and only for that instance. Switch to the new format to be explicit.
