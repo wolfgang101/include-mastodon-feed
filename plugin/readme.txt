@@ -5,7 +5,7 @@ Tags: mastodon, status, feed
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 2.1.3
+Stable tag: 2.2.0
 License: MIT
 License URI: https://directory.fsf.org/wiki/License:Expat
 
@@ -208,6 +208,13 @@ Upgrading from 2.1.3 or older: the old format (`'your_key_name' => 'auth_token_v
 * No screenshots
 
 == Changelog ==
+
+= 2.2.0 =
+* security: the REST endpoint only fetches feed URLs generated and signed by your site - it could be used to send your auth token to any server
+* security: each auth token is tied to its Mastodon instance (new configuration format, see "API authentication") - the old format only keeps working together with INCLUDE_MASTODON_FEED_DEFAULT_INSTANCE
+* security: display names, content warnings, preview cards and media descriptions are shown as text, so they can no longer inject scripts
+* note: clear your page cache after updating, and if you use auth, create a new Mastodon access token
+* thank you Sean Durnin (gidibao) for the responsible disclosure
 
 = 2.1.3 =
 * feat: add User-Agent header when going through PHP (auth only) - which enables GoToSocial compatibility (thank you @chris@hallo.ween.de)
