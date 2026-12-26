@@ -13,6 +13,25 @@ const mastodonFeedEscapeHtml = function(text) {
   return elem.innerHTML;
 }
 
+const mastodonFeedEscapeHtmlAttribute = function(text) {
+  return String(text ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+const mastodonFeedCreateElementErrorHint = function(message, url) {
+  const hintElem = mastodonFeedCreateElement('p', 'hint');
+  hintElem.textContent = message + ' ';
+  const linkElem = mastodonFeedCreateElement('a');
+  linkElem.href = url;
+  linkElem.textContent = 'Open on instance';
+  hintElem.appendChild(linkElem);
+  return hintElem;
+}
+
 const mastodonFeedCreateElementAccountLink = function(account) {
   let accountLinkElem = mastodonFeedCreateElement('a');
   accountLinkElem.href = account.url;
@@ -115,7 +134,7 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
     }
     else if('video' == media.type) {
       if(null == media.preview_url || (null == media.remote_url && null == media.url)) {
-        mediaElem.innerHTML = '<p class="hint">Error loading preview. <a href="' + status.url + '">Open on instance</a></p>';
+        mediaElem.replaceChildren(mastodonFeedCreateElementErrorHint('Error loading preview.', status.url));
       }
       else {
         const mediaElemImgLink = mastodonFeedCreateElement('a');
@@ -142,7 +161,7 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
           videoElem.autoplay = true;
           videoElem.muted = true;
           videoElem.addEventListener('error', () => {
-            mediaElem.innerHTML = '<p class="hint">Error loading video. <a href="' + status.url + '">Open on instance</a></p>';
+            mediaElem.replaceChildren(mastodonFeedCreateElementErrorHint('Error loading video.', status.url));
           });
           mediaElem.innerHTML = '';
           mediaElem.appendChild(videoElem);
@@ -154,7 +173,7 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
     }
     else if('audio' == media.type) {
       if(null == media.url && null == media.remote_url) {
-        mediaElem.innerHTML = '<p class="hint">Error loading audio media. <a href="' + status.url + '">Open on instance</a></p>';
+        mediaElem.replaceChildren(mastodonFeedCreateElementErrorHint('Error loading audio media.', status.url));
       }
       else {
         const mediaElemAudioWrapper = mastodonFeedCreateElement('div');
@@ -169,7 +188,7 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
         }
         audioElem.controls = true;
         audioElem.addEventListener('error', () => {
-          mediaElem.innerHTML = '<p class="hint">Error loading audio media. <a href="' + status.url + '">Open on instance</a></p>';
+          mediaElem.replaceChildren(mastodonFeedCreateElementErrorHint('Error loading audio media.', status.url));
         });
         mediaElemAudioWrapper.appendChild(audioElem);
         mediaElem.appendChild(mediaElemAudioWrapper);
@@ -181,7 +200,8 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
       }
     }
     else {
-      mediaElem.innerHTML = 'Stripped ' + media.type + ' - only available on instance<br />';
+      mediaElem.textContent = 'Stripped ' + media.type + ' - only available on instance';
+      mediaElem.appendChild(mastodonFeedCreateElement('br'));
       let permalinkElem = mastodonFeedCreateElement('span', 'permalink');
       permalinkElem.appendChild(mastodonFeedCreateElementPermalink(status, options.text.viewOnInstance, 'Link to Mastodon post'));
       mediaElem.appendChild(permalinkElem);
@@ -251,7 +271,9 @@ const mastodonFeedCreateElementTimeinfo = function(status, options, url = false)
 }
 
 const mastodonFeedInjectEmoji = function(string, emoji) {
-  return string.replaceAll(':' + emoji.shortcode + ':', '<img class="emoji" src="' + emoji.url + '" title="' + emoji.shortcode + '" />');
+  // the result is used as HTML, so escape the values that end up in attributes
+  const shortcode = mastodonFeedEscapeHtmlAttribute(emoji.shortcode);
+  return string.replaceAll(':' + emoji.shortcode + ':', '<img class="emoji" src="' + mastodonFeedEscapeHtmlAttribute(emoji.url) + '" title="' + shortcode + '" />');
 }
 
 const mastodonFeedRenderStatuses = function(statuses, rootElem, options) {
