@@ -3,7 +3,7 @@
   Plugin Name: Include Mastodon Feed
 	Plugin URI: https://wolfgang.lol/code/include-mastodon-feed-wordpress-plugin
 	Description: Plugin providing [include-mastodon-feed] shortcode
-	Version: 2.1.3
+	Version: 2.2.0
 	Author: wolfgang.lol
 	Author URI: https://wolfgang.lol
   License: MIT
@@ -169,7 +169,11 @@ add_action('rest_api_init', function () {
     register_rest_route('include-mastodon-feed/v1', '/feed/', [
         'methods'  => 'GET',
         'callback' => __NAMESPACE__ . '\handle_feed_auth_request',
-        'permission_callback' => '__return_true',
+        // public, but only for urls that were generated (and signed) by this site
+        'permission_callback' => function(\WP_REST_Request $request) {
+            $expected = sign_feed_url((string) $request->get_param('url'), (string) $request->get_param('auth'));
+            return hash_equals($expected, (string) $request->get_param('sig'));
+        },
         'args'     => [
             'url' => [
                 'required'          => true,
@@ -177,6 +181,10 @@ add_action('rest_api_init', function () {
                     return wp_http_validate_url($param);
                 },
                 'sanitize_callback' => 'sanitize_url',
+            ],
+            'sig' => [
+                'required'          => true,
+                'type'              => 'string',
             ],
             'auth' => [
                 'required'          => false,
@@ -188,6 +196,47 @@ add_action('rest_api_init', function () {
         ],
     ]);
 });
+
+function sign_feed_url($url, $auth = '') {
+  return wp_hash('include-mastodon-feed|' . $auth . '|' . $url);
+}
+
+// "https://Example.org/" -> "example.org", so config values and shortcode attributes compare equal
+function normalize_instance($instance) {
+  $instance = strtolower(trim((string) $instance));
+  $instance = preg_replace('#^https?://#', '', $instance);
+  return rtrim($instance, '/');
+}
+
+/*
+ * Looks up an entry of INCLUDE_MASTODON_FEED_AUTH.
+ * Each token is tied to one instance and is never sent anywhere else:
+ *   'mykey' => ['instance' => 'example.org', 'token' => '...']
+ * The old format ('mykey' => '...') is still accepted, tied to INCLUDE_MASTODON_FEED_DEFAULT_INSTANCE.
+ * Returns ['instance' => ..., 'token' => ...] or an error message.
+ */
+function get_auth_config($key) {
+  if(!defined('INCLUDE_MASTODON_FEED_AUTH') || !is_array(INCLUDE_MASTODON_FEED_AUTH)) {
+    return 'missing configuration (auth)';
+  }
+  if(!is_string($key) || '' === $key || !isset(INCLUDE_MASTODON_FEED_AUTH[$key])) {
+    return 'missing configuration (auth reference "' . sanitize_text_field((string) $key) . '")';
+  }
+  $entry = INCLUDE_MASTODON_FEED_AUTH[$key];
+  if(is_string($entry)) {
+    if(false === INCLUDE_MASTODON_FEED_DEFAULT_INSTANCE || '' === normalize_instance(INCLUDE_MASTODON_FEED_DEFAULT_INSTANCE)) {
+      return 'auth reference "' . sanitize_text_field($key) . '" uses the old configuration format - add the instance it belongs to (see config-example.php)';
+    }
+    $entry = ['instance' => INCLUDE_MASTODON_FEED_DEFAULT_INSTANCE, 'token' => $entry];
+  }
+  if(!is_array($entry) || empty($entry['instance']) || empty($entry['token']) || !is_string($entry['instance']) || !is_string($entry['token'])) {
+    return 'invalid configuration (auth reference "' . sanitize_text_field($key) . '" needs "instance" and "token")';
+  }
+  return [
+    'instance' => normalize_instance($entry['instance']),
+    'token' => sanitize_text_field($entry['token']),
+  ];
+}
 
 function get_user_agent() {
   $userAgent = '';
@@ -212,37 +261,43 @@ function handle_feed_auth_request(\WP_REST_Request $request) {
     }
 
     $cacheKey = 'include_mastodon_feed_' . md5($url);
-    $options = [
-      'Content-Type: application/json',
-      'User-Agent: ' . get_user_agent(),
+    $headers = [
+      'Content-Type' => 'application/json',
     ];
     if(!empty($auth)) {
-      if(defined('INCLUDE_MASTODON_FEED_AUTH') && is_array(INCLUDE_MASTODON_FEED_AUTH) && isset(INCLUDE_MASTODON_FEED_AUTH[$auth])) {
-        $authToken = sanitize_text_field(INCLUDE_MASTODON_FEED_AUTH[$auth]);
-        $options[] = 'Authorization: Bearer ' . $authToken;
-        $cacheKey .=  '_' . md5($auth.$authToken);
-      }
-      else {
+      $authConfig = get_auth_config($auth);
+      if(!is_array($authConfig)) {
         return new \WP_Error('invalid_request', 'Auth token for key not found: ' . $auth, ['status' => 403]);
       }
+      // only ever send the token to the instance it belongs to, and only over https
+      $urlParts = wp_parse_url($url);
+      $urlInstance = strtolower(($urlParts['host'] ?? '') . (isset($urlParts['port']) ? ':' . $urlParts['port'] : ''));
+      if('https' !== strtolower($urlParts['scheme'] ?? '') || $urlInstance !== $authConfig['instance']) {
+        return new \WP_Error('invalid_request', 'Auth token is not configured for this instance.', ['status' => 403]);
+      }
+      $authToken = $authConfig['token'];
+      $headers['Authorization'] = 'Bearer ' . $authToken;
+      $cacheKey .=  '_' . md5($auth.$authToken);
     }
 
     $response = cache_get($cacheKey);
     if(false === $response) {
-      $ch = curl_init();
-      curl_setopt($ch, CURLOPT_URL, $url);
-      curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-      curl_setopt($ch, CURLOPT_HTTPHEADER, $options);
-      $rawResponse = curl_exec($ch);
-      $error = false;
-      if (curl_errno($ch)) {
-          $error = curl_error($ch);
+      // wp_safe_remote_get() refuses local and private addresses, also after DNS lookup
+      $httpResponse = wp_safe_remote_get($url, [
+        'headers' => $headers,
+        'user-agent' => get_user_agent(),
+        'timeout' => 10,
+        // never follow redirects: the token must not travel to another host
+        'redirection' => 0,
+      ]);
+      if(is_wp_error($httpResponse)) {
+        return new \WP_Error('http_error', $httpResponse->get_error_message(), ['status' => 500]);
       }
-      curl_close($ch);
-
-      if(false !== $error) {
-        return new \WP_Error('curl_error', $error, ['status' => 500]);
+      $statusCode = (int) wp_remote_retrieve_response_code($httpResponse);
+      if($statusCode < 200 || $statusCode >= 300) {
+        return new \WP_Error('http_error', 'Mastodon API responded with status ' . $statusCode, ['status' => 502]);
       }
+      $rawResponse = wp_remote_retrieve_body($httpResponse);
 
       try {
         $response = json_decode($rawResponse);
@@ -397,10 +452,19 @@ function register_assets() {
     . '}';
   wp_add_inline_style('include-mastodon-feed', $inlineVars);
 
+  // sanitizes HTML from the Mastodon API before it is inserted (https://github.com/cure53/DOMPurify)
+  wp_register_script(
+    'include-mastodon-feed-dompurify',
+    plugins_url('assets/vendor/dompurify/purify.min.js', __FILE__),
+    [],
+    '3.5.2',
+    true
+  );
+
   wp_register_script(
     'include-mastodon-feed',
     plugins_url('assets/include-mastodon-feed.js', __FILE__),
-    [],
+    ['include-mastodon-feed-dompurify'],
     $jsVer,
     true
   );
@@ -489,20 +553,14 @@ function display_feed($atts) {
 
   $isAuth = false;
   if(false !== filter_var($atts['auth'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE)) {
-    if(defined('INCLUDE_MASTODON_FEED_AUTH')) {
-      if(is_array(INCLUDE_MASTODON_FEED_AUTH) && isset(INCLUDE_MASTODON_FEED_AUTH[$atts['auth']])) {
-        $isAuth = true;
-        if (!function_exists('curl_init')) {
-          return 'webserver does not suppport PHP CURL - it is needed when using auth';
-        }
-      }
-      else {
-        return error('missing configuration (auth reference "' . sanitize_text_field($atts['auth']) . '")');
-      }
+    $authConfig = get_auth_config($atts['auth']);
+    if(!is_array($authConfig)) {
+      return error(esc_html($authConfig));
     }
-    else {
-      return error('missing configuration (auth)');
+    if(normalize_instance($atts['instance']) !== $authConfig['instance']) {
+      return error('auth reference "' . esc_html(sanitize_text_field($atts['auth'])) . '" is not configured for instance "' . esc_html(sanitize_text_field($atts['instance'])) . '"');
     }
+    $isAuth = true;
   }
 
   if(null === $feedType) {
@@ -510,7 +568,7 @@ function display_feed($atts) {
   }
 
   if('account' === $feedType) {
-    $apiUrl = 'https://'.urlencode($atts['instance']).'/api/v1/accounts/'.$atts['account'].'/statuses';
+    $apiUrl = 'https://'.urlencode($atts['instance']).'/api/v1/accounts/'.rawurlencode($atts['account']).'/statuses';
   }
   else if('tag' === $feedType) {
     $apiUrl = 'https://'.urlencode($atts['instance']).'/api/v1/timelines/tag/'.urlencode($atts['tag']);
@@ -541,11 +599,18 @@ function display_feed($atts) {
   if(sizeof($getParams) > 0) {
     $apiUrl .= '?' . implode('&', $getParams);
   }
-  if(true === $isAuth) {
-    $apiUrl = get_rest_url() . 'include-mastodon-feed/v1/feed?auth=' . urlencode($atts['auth']) . '&url=' . urlencode($apiUrl);
-  }
-  else if(true === $atts['cache']) {
-    $apiUrl = get_rest_url() . 'include-mastodon-feed/v1/feed?url=' . urlencode($apiUrl);
+  if(true === $isAuth || true === $atts['cache']) {
+    // the endpoint sanitizes both values, so sign the sanitized versions
+    $feedUrl = sanitize_url($apiUrl);
+    $feedAuth = true === $isAuth ? sanitize_text_field($atts['auth']) : '';
+    $args = [
+      'url' => rawurlencode($feedUrl),
+      'sig' => sign_feed_url($feedUrl, $feedAuth),
+    ];
+    if(true === $isAuth) {
+      $args['auth'] = rawurlencode($feedAuth);
+    }
+    $apiUrl = add_query_arg($args, get_rest_url(null, 'include-mastodon-feed/v1/feed'));
   }
 
   $apiUrl = esc_url( $apiUrl, ['http', 'https'], 'apicall' );

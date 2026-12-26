@@ -6,38 +6,108 @@ const mastodonFeedCreateElement = function(type, className = null) {
   return element;
 }
 
+// The API returns these fields as plain text, so escape them before they are used as HTML
+const mastodonFeedEscapeHtml = function(text) {
+  const elem = document.createElement('div');
+  elem.textContent = text ?? '';
+  return elem.innerHTML;
+}
+
+// Only http(s) URLs from the API are used, so a crafted "javascript:" URL can't run code
+const mastodonFeedSafeUrl = function(url) {
+  if(typeof url !== 'string' || '' === url) {
+    return '';
+  }
+  try {
+    const parsed = new URL(url, window.location.href);
+    if('http:' === parsed.protocol || 'https:' === parsed.protocol) {
+      return url;
+    }
+  }
+  catch(e) {}
+  return '';
+}
+
+// API HTML (status content, embeds) is cleaned before it is inserted:
+// the configured instance might not be a trustworthy Mastodon server
+// the sandbox Mastodon itself puts on embeds (e.g. YouTube in preview cards)
+const mastodonFeedIframeSandbox = 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms';
+
+const mastodonFeedSanitizeHtml = function(html, allowIframes = false) {
+  if(typeof window.DOMPurify === 'undefined' || !window.DOMPurify.isSupported) {
+    // without the sanitizer, fall back to plain text rather than trusting the HTML
+    return mastodonFeedEscapeHtml(new DOMParser().parseFromString(html ?? '', 'text/html').body.textContent);
+  }
+  // keep Mastodon's target="_blank" links (DOMPurify drops "target" by default)
+  const config = { ADD_ATTR: ['target'] };
+  if(allowIframes) {
+    config.ADD_TAGS = ['iframe'];
+    config.ADD_ATTR.push('allow', 'allowfullscreen', 'frameborder', 'scrolling');
+  }
+  const clean = window.DOMPurify.sanitize(html ?? '', config);
+  if(!allowIframes) {
+    return clean;
+  }
+  // every embed gets Mastodon's sandbox, whatever the server sent (a <template> parses without loading anything)
+  const template = document.createElement('template');
+  template.innerHTML = clean;
+  template.content.querySelectorAll('iframe').forEach(function(iframe) {
+    iframe.setAttribute('sandbox', mastodonFeedIframeSandbox);
+  });
+  return template.innerHTML;
+}
+
+const mastodonFeedEscapeHtmlAttribute = function(text) {
+  return String(text ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+const mastodonFeedCreateElementErrorHint = function(message, url) {
+  const hintElem = mastodonFeedCreateElement('p', 'hint');
+  hintElem.textContent = message + ' ';
+  const linkElem = mastodonFeedCreateElement('a');
+  linkElem.href = mastodonFeedSafeUrl(url);
+  linkElem.textContent = 'Open on instance';
+  hintElem.appendChild(linkElem);
+  return hintElem;
+}
+
 const mastodonFeedCreateElementAccountLink = function(account) {
   let accountLinkElem = mastodonFeedCreateElement('a');
-  accountLinkElem.href = account.url;
+  accountLinkElem.href = mastodonFeedSafeUrl(account.url);
   accountLinkElem.setAttribute('aria-label', 'Link to Mastodon account of ' + account.display_name);
 
   let accountImageElem = mastodonFeedCreateElement('img', 'avatar');
-  accountImageElem.src = account.avatar_static;
+  accountImageElem.src = mastodonFeedSafeUrl(account.avatar_static);
   accountImageElem.loading = 'lazy';
   accountImageElem.alt = 'Mastodon avatar image of ' + account.display_name;
 
   accountLinkElem.addEventListener('mouseover', (event) => {
-    accountLinkElem.querySelector('.avatar').src = account.avatar;
+    accountLinkElem.querySelector('.avatar').src = mastodonFeedSafeUrl(account.avatar);
   });
   accountLinkElem.addEventListener('mouseout', (event) => {
-    accountLinkElem.querySelector('.avatar').src = account.avatar_static;
+    accountLinkElem.querySelector('.avatar').src = mastodonFeedSafeUrl(account.avatar_static);
   });
 
   accountLinkElem.appendChild(accountImageElem);
   // inject emojis
-  let displayName = account.display_name;
+  let displayName = mastodonFeedEscapeHtml(account.display_name);
   if(account.emojis.length > 0) {
     account.emojis.forEach(function(emoji) {
       displayName = mastodonFeedInjectEmoji(displayName, emoji);
     });
   }
-  accountLinkElem.innerHTML += ' ' + displayName;
+  accountLinkElem.insertAdjacentHTML('beforeend', ' ' + mastodonFeedSanitizeHtml(displayName));
   return accountLinkElem;
 }
 
 const mastodonFeedCreateElementPermalink = function(status, label, ariaLabel) {
   let linkElem = mastodonFeedCreateElement('a');
-  linkElem.href = status.url;
+  linkElem.href = mastodonFeedSafeUrl(status.url);
   linkElem.appendChild(document.createTextNode(label));
   linkElem.setAttribute('aria-label', ariaLabel);
   return linkElem;
@@ -55,12 +125,12 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
       if('full' !== options.images.size && null !== media.preview_url) {
         imageUrl = media.preview_url;
       }
-      mediaElemImgLink.href = status.url;
+      mediaElemImgLink.href = mastodonFeedSafeUrl(status.url);
       if('image' === options.images.link) {
-        mediaElemImgLink.href = media.remote_url ?? media.url;
+        mediaElemImgLink.href = mastodonFeedSafeUrl(media.remote_url ?? media.url);
       }
       let mediaElemImgImage = mastodonFeedCreateElement('img');
-      mediaElemImgImage.src = imageUrl;
+      mediaElemImgImage.src = mastodonFeedSafeUrl(imageUrl);
       mediaElemImgImage.loading = 'lazy';
       if(null === media.description) {
         mediaElemImgImage.alt = 'Image attachment of Mastodon post';
@@ -69,7 +139,7 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
         mediaElemImgImage.alt = media.description;
       }
       if(!options.images.preserveImageAspectRatio) {
-        mediaElemImgLink.style.backgroundImage = 'url("' + imageUrl + '")';
+        mediaElemImgLink.style.backgroundImage = 'url(' + JSON.stringify(mastodonFeedSafeUrl(imageUrl)) + ')';
         mediaElemImgImage.style.width = '100%';
         mediaElemImgImage.style.height = '100%';
         mediaElemImgImage.style.opacity = 0;
@@ -79,13 +149,13 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
     }
     else if('gifv' == media.type) {
       let mediaElemGifvLink = mastodonFeedCreateElement('a');
-      mediaElemGifvLink.href = status.url;
+      mediaElemGifvLink.href = mastodonFeedSafeUrl(status.url);
       let mediaElemGifv = mastodonFeedCreateElement('video', 'requiresInteraction');
       if(null === media.remote_url) {
-        mediaElemGifv.src = media.url;
+        mediaElemGifv.src = mastodonFeedSafeUrl(media.url);
       }
       else {
-        mediaElemGifv.src = media.remote_url;
+        mediaElemGifv.src = mastodonFeedSafeUrl(media.remote_url);
       }
       mediaElemGifv.loop = true;
       mediaElemGifv.muted = 'muted';
@@ -108,14 +178,14 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
     }
     else if('video' == media.type) {
       if(null == media.preview_url || (null == media.remote_url && null == media.url)) {
-        mediaElem.innerHTML = '<p class="hint">Error loading preview. <a href="' + status.url + '">Open on instance</a></p>';
+        mediaElem.replaceChildren(mastodonFeedCreateElementErrorHint('Error loading preview.', status.url));
       }
       else {
         const mediaElemImgLink = mastodonFeedCreateElement('a');
         const imageUrl = media.preview_url;
-        mediaElemImgLink.href = status.url;
+        mediaElemImgLink.href = mastodonFeedSafeUrl(status.url);
         const mediaElemImgImage = mastodonFeedCreateElement('img');
-        mediaElemImgImage.src = imageUrl;
+        mediaElemImgImage.src = mastodonFeedSafeUrl(imageUrl);
         mediaElemImgImage.loading = 'lazy';
         if(null === media.description) {
           mediaElemImgImage.alt = 'Video attachment of Mastodon post';
@@ -127,15 +197,15 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
           event.stopPropagation();
           event.preventDefault();
           const videoElem = mastodonFeedCreateElement('video');
-          videoElem.src = media.url;
+          videoElem.src = mastodonFeedSafeUrl(media.url);
           if(null == media.url) {
-            videoElem.src = media.remote_url;
+            videoElem.src = mastodonFeedSafeUrl(media.remote_url);
           }
           videoElem.controls = true;
           videoElem.autoplay = true;
           videoElem.muted = true;
           videoElem.addEventListener('error', () => {
-            mediaElem.innerHTML = '<p class="hint">Error loading video. <a href="' + status.url + '">Open on instance</a></p>';
+            mediaElem.replaceChildren(mastodonFeedCreateElementErrorHint('Error loading video.', status.url));
           });
           mediaElem.innerHTML = '';
           mediaElem.appendChild(videoElem);
@@ -147,34 +217,35 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
     }
     else if('audio' == media.type) {
       if(null == media.url && null == media.remote_url) {
-        mediaElem.innerHTML = '<p class="hint">Error loading audio media. <a href="' + status.url + '">Open on instance</a></p>';
+        mediaElem.replaceChildren(mastodonFeedCreateElementErrorHint('Error loading audio media.', status.url));
       }
       else {
         const mediaElemAudioWrapper = mastodonFeedCreateElement('div');
         if(null !== media.preview_url) {
-          mediaElemAudioWrapper.style.backgroundImage = 'url("' + media.preview_url + '")';
+          mediaElemAudioWrapper.style.backgroundImage = 'url(' + JSON.stringify(mastodonFeedSafeUrl(media.preview_url)) + ')';
           mediaElemAudioWrapper.classList.add('has-preview');
         }
         const audioElem = mastodonFeedCreateElement('audio');
-        audioElem.src = media.url;
+        audioElem.src = mastodonFeedSafeUrl(media.url);
         if(null == media.url) {
-          audioElem.src = media.remote_url;
+          audioElem.src = mastodonFeedSafeUrl(media.remote_url);
         }
         audioElem.controls = true;
         audioElem.addEventListener('error', () => {
-          mediaElem.innerHTML = '<p class="hint">Error loading audio media. <a href="' + status.url + '">Open on instance</a></p>';
+          mediaElem.replaceChildren(mastodonFeedCreateElementErrorHint('Error loading audio media.', status.url));
         });
         mediaElemAudioWrapper.appendChild(audioElem);
         mediaElem.appendChild(mediaElemAudioWrapper);
         if(null !== media.description) {
           const descriptionElem = mastodonFeedCreateElement('p', 'description');
-          descriptionElem.innerHTML = media.description;
+          descriptionElem.textContent = media.description;
           mediaElem.appendChild(descriptionElem);
         }
       }
     }
     else {
-      mediaElem.innerHTML = 'Stripped ' + media.type + ' - only available on instance<br />';
+      mediaElem.textContent = 'Stripped ' + media.type + ' - only available on instance';
+      mediaElem.appendChild(mastodonFeedCreateElement('br'));
       let permalinkElem = mastodonFeedCreateElement('span', 'permalink');
       permalinkElem.appendChild(mastodonFeedCreateElementPermalink(status, options.text.viewOnInstance, 'Link to Mastodon post'));
       mediaElem.appendChild(permalinkElem);
@@ -199,18 +270,18 @@ const mastodonFeedCreateElementPreviewCard = function(card)  {
       else {
         cardElemImage.alt = card.image_description;
       }
-      cardElemImage.src = card.image;
+      cardElemImage.src = mastodonFeedSafeUrl(card.image);
       cardElemImage.loading = 'lazy';
       cardElemImageWrapper.appendChild(cardElemImage);
       cardElemMeta.appendChild(cardElemImageWrapper);
     }
 
     let cardElemTitle = mastodonFeedCreateElement('div', 'title');
-    cardElemTitle.innerHTML = card.title;
+    cardElemTitle.textContent = card.title;
     cardElemMeta.appendChild(cardElemTitle);
 
     let cardElemDescription = mastodonFeedCreateElement('div', 'description');
-    cardElemDescription.innerHTML = card.description;
+    cardElemDescription.textContent = card.description;
     cardElemMeta.appendChild(cardElemDescription);
 
     if(card.url === null) {
@@ -218,14 +289,14 @@ const mastodonFeedCreateElementPreviewCard = function(card)  {
     }
     else {
       let cardElemLink = mastodonFeedCreateElement('a');
-      cardElemLink.href = card.url;
+      cardElemLink.href = mastodonFeedSafeUrl(card.url);
       cardElemLink.setAttribute('aria-label', 'Link embedded in Mastodon post');
       cardElemLink.appendChild(cardElemMeta);
       cardElem.appendChild(cardElemLink);
     }
   }
   else {
-    cardElem.innerHTML = card.html;
+    cardElem.innerHTML = mastodonFeedSanitizeHtml(card.html, true);
   }
   return cardElem;
 }
@@ -244,7 +315,9 @@ const mastodonFeedCreateElementTimeinfo = function(status, options, url = false)
 }
 
 const mastodonFeedInjectEmoji = function(string, emoji) {
-  return string.replaceAll(':' + emoji.shortcode + ':', '<img class="emoji" src="' + emoji.url + '" title="' + emoji.shortcode + '" />');
+  // the result is used as HTML, so escape the values that end up in attributes
+  const shortcode = mastodonFeedEscapeHtmlAttribute(emoji.shortcode);
+  return string.replaceAll(':' + emoji.shortcode + ':', '<img class="emoji" src="' + mastodonFeedEscapeHtmlAttribute(mastodonFeedSafeUrl(emoji.url)) + '" title="' + shortcode + '" />');
 }
 
 const mastodonFeedRenderStatuses = function(statuses, rootElem, options) {
@@ -308,7 +381,7 @@ const mastodonFeedRenderStatuses = function(statuses, rootElem, options) {
 
         if(showStatus.spoiler_text.length > 0) {
           let cwTitleElem = mastodonFeedCreateElement('div', 'title');
-          cwTitleElem.innerHTML = showStatus.spoiler_text;
+          cwTitleElem.textContent = showStatus.spoiler_text;
           cwElem.appendChild(cwTitleElem);
         }
 
@@ -335,7 +408,7 @@ const mastodonFeedRenderStatuses = function(statuses, rootElem, options) {
           renderContent = mastodonFeedInjectEmoji(renderContent, emoji);
         });
       }
-      contentElem.innerHTML += renderContent;
+      contentElem.insertAdjacentHTML('beforeend', mastodonFeedSanitizeHtml(renderContent));
 
       // handle media attachments
       if(showStatus.media_attachments.length > 0) {
@@ -402,8 +475,8 @@ const mastodonFeedLoad = function(url, elementId, options) {
         for(let i = 0; i < statuses.length; i++) {
           let includeStatus = true;
           if(statuses[i].mentions.length > 0) {
-            const statusContent = document.createElement('div');
-            statusContent.innerHTML = statuses[i].content;
+            // parsed into an inert document: nothing in it loads or runs
+            const statusContent = new DOMParser().parseFromString(statuses[i].content, 'text/html').body;
             const mentionUsername = statuses[i].mentions[0].acct.split('@')[0];
             const plainTextContent = statusContent.textContent || statusContent.innerText;
             if(plainTextContent.substring(1, ('@' + mentionUsername).length) == mentionUsername) {
