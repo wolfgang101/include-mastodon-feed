@@ -1,9 +1,8 @@
 === Include Mastodon Feed ===
 Contributors: wolfgang101
-Donate link: https://www.buymeacoffee.com/w101
-Tags: mastodon, status, feed
+Tags: mastodon, status, feed, adopt-me
 Requires at least: 6.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.2
 Stable tag: 2.2.0
 License: MIT
@@ -12,6 +11,9 @@ License URI: https://directory.fsf.org/wiki/License:Expat
 Plugin that provides a Gutenberg block and shortcode to easily integrate mastodon feeds into wordpress pages.
 
 == Description ==
+= Looking for a new maintainer =
+This plugin is in maintenance mode: bugs and compatibility issues will still be fixed, but no new features will be added. If you would like to take over the plugin, please get in touch via [GitHub](https://github.com/wolfgang101/include-mastodon-feed/issues).
+
 Plugin that provides a Gutenberg block and an `[include-mastodon-feed]` shortcode to easily integrate mastodon feeds into wordpress pages. Supports personal and tag feeds.
 
 Account and post images are lazy loaded if preserveImageAspectRatio is set to true (default: false).
