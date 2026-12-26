@@ -21,7 +21,7 @@ const mastodonFeedSafeUrl = function(url) {
   try {
     const parsed = new URL(url, window.location.href);
     if('http:' === parsed.protocol || 'https:' === parsed.protocol) {
-      return parsed.href;
+      return url;
     }
   }
   catch(e) {}
@@ -30,17 +30,31 @@ const mastodonFeedSafeUrl = function(url) {
 
 // API HTML (status content, embeds) is cleaned before it is inserted:
 // the configured instance might not be a trustworthy Mastodon server
+// the sandbox Mastodon itself puts on embeds (e.g. YouTube in preview cards)
+const mastodonFeedIframeSandbox = 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms';
+
 const mastodonFeedSanitizeHtml = function(html, allowIframes = false) {
   if(typeof window.DOMPurify === 'undefined' || !window.DOMPurify.isSupported) {
     // without the sanitizer, fall back to plain text rather than trusting the HTML
     return mastodonFeedEscapeHtml(new DOMParser().parseFromString(html ?? '', 'text/html').body.textContent);
   }
-  const config = {};
+  // keep Mastodon's target="_blank" links (DOMPurify drops "target" by default)
+  const config = { ADD_ATTR: ['target'] };
   if(allowIframes) {
     config.ADD_TAGS = ['iframe'];
-    config.ADD_ATTR = ['allow', 'allowfullscreen', 'frameborder', 'scrolling'];
+    config.ADD_ATTR.push('allow', 'allowfullscreen', 'frameborder', 'scrolling');
   }
-  return window.DOMPurify.sanitize(html ?? '', config);
+  const clean = window.DOMPurify.sanitize(html ?? '', config);
+  if(!allowIframes) {
+    return clean;
+  }
+  // every embed gets Mastodon's sandbox, whatever the server sent (a <template> parses without loading anything)
+  const template = document.createElement('template');
+  template.innerHTML = clean;
+  template.content.querySelectorAll('iframe').forEach(function(iframe) {
+    iframe.setAttribute('sandbox', mastodonFeedIframeSandbox);
+  });
+  return template.innerHTML;
 }
 
 const mastodonFeedEscapeHtmlAttribute = function(text) {
