@@ -169,7 +169,11 @@ add_action('rest_api_init', function () {
     register_rest_route('include-mastodon-feed/v1', '/feed/', [
         'methods'  => 'GET',
         'callback' => __NAMESPACE__ . '\handle_feed_auth_request',
-        'permission_callback' => '__return_true',
+        // public, but only for urls that were generated (and signed) by this site
+        'permission_callback' => function(\WP_REST_Request $request) {
+            $expected = sign_feed_url((string) $request->get_param('url'), (string) $request->get_param('auth'));
+            return hash_equals($expected, (string) $request->get_param('sig'));
+        },
         'args'     => [
             'url' => [
                 'required'          => true,
@@ -177,6 +181,10 @@ add_action('rest_api_init', function () {
                     return wp_http_validate_url($param);
                 },
                 'sanitize_callback' => 'sanitize_url',
+            ],
+            'sig' => [
+                'required'          => true,
+                'type'              => 'string',
             ],
             'auth' => [
                 'required'          => false,
@@ -188,6 +196,10 @@ add_action('rest_api_init', function () {
         ],
     ]);
 });
+
+function sign_feed_url($url, $auth = '') {
+  return wp_hash('include-mastodon-feed|' . $auth . '|' . $url);
+}
 
 function get_user_agent() {
   $userAgent = '';
@@ -541,11 +553,18 @@ function display_feed($atts) {
   if(sizeof($getParams) > 0) {
     $apiUrl .= '?' . implode('&', $getParams);
   }
-  if(true === $isAuth) {
-    $apiUrl = get_rest_url() . 'include-mastodon-feed/v1/feed?auth=' . urlencode($atts['auth']) . '&url=' . urlencode($apiUrl);
-  }
-  else if(true === $atts['cache']) {
-    $apiUrl = get_rest_url() . 'include-mastodon-feed/v1/feed?url=' . urlencode($apiUrl);
+  if(true === $isAuth || true === $atts['cache']) {
+    // the endpoint sanitizes both values, so sign the sanitized versions
+    $feedUrl = sanitize_url($apiUrl);
+    $feedAuth = true === $isAuth ? sanitize_text_field($atts['auth']) : '';
+    $args = [
+      'url' => rawurlencode($feedUrl),
+      'sig' => sign_feed_url($feedUrl, $feedAuth),
+    ];
+    if(true === $isAuth) {
+      $args['auth'] = rawurlencode($feedAuth);
+    }
+    $apiUrl = add_query_arg($args, get_rest_url(null, 'include-mastodon-feed/v1/feed'));
   }
 
   $apiUrl = esc_url( $apiUrl, ['http', 'https'], 'apicall' );

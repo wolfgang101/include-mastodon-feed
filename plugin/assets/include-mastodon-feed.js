@@ -6,6 +6,13 @@ const mastodonFeedCreateElement = function(type, className = null) {
   return element;
 }
 
+// The API returns these fields as plain text, so escape them before they are used as HTML
+const mastodonFeedEscapeHtml = function(text) {
+  const elem = document.createElement('div');
+  elem.textContent = text ?? '';
+  return elem.innerHTML;
+}
+
 const mastodonFeedCreateElementAccountLink = function(account) {
   let accountLinkElem = mastodonFeedCreateElement('a');
   accountLinkElem.href = account.url;
@@ -25,7 +32,7 @@ const mastodonFeedCreateElementAccountLink = function(account) {
 
   accountLinkElem.appendChild(accountImageElem);
   // inject emojis
-  let displayName = account.display_name;
+  let displayName = mastodonFeedEscapeHtml(account.display_name);
   if(account.emojis.length > 0) {
     account.emojis.forEach(function(emoji) {
       displayName = mastodonFeedInjectEmoji(displayName, emoji);
@@ -168,7 +175,7 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
         mediaElem.appendChild(mediaElemAudioWrapper);
         if(null !== media.description) {
           const descriptionElem = mastodonFeedCreateElement('p', 'description');
-          descriptionElem.innerHTML = media.description;
+          descriptionElem.textContent = media.description;
           mediaElem.appendChild(descriptionElem);
         }
       }
@@ -206,11 +213,11 @@ const mastodonFeedCreateElementPreviewCard = function(card)  {
     }
 
     let cardElemTitle = mastodonFeedCreateElement('div', 'title');
-    cardElemTitle.innerHTML = card.title;
+    cardElemTitle.textContent = card.title;
     cardElemMeta.appendChild(cardElemTitle);
 
     let cardElemDescription = mastodonFeedCreateElement('div', 'description');
-    cardElemDescription.innerHTML = card.description;
+    cardElemDescription.textContent = card.description;
     cardElemMeta.appendChild(cardElemDescription);
 
     if(card.url === null) {
@@ -308,7 +315,7 @@ const mastodonFeedRenderStatuses = function(statuses, rootElem, options) {
 
         if(showStatus.spoiler_text.length > 0) {
           let cwTitleElem = mastodonFeedCreateElement('div', 'title');
-          cwTitleElem.innerHTML = showStatus.spoiler_text;
+          cwTitleElem.textContent = showStatus.spoiler_text;
           cwElem.appendChild(cwTitleElem);
         }
 
