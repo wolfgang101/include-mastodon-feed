@@ -213,6 +213,8 @@ Upgrading from 2.1.3 or older: the old format (`'your_key_name' => 'auth_token_v
 * security: the REST endpoint only fetches feed URLs generated and signed by your site - it could be used to send your auth token to any server
 * security: each auth token is tied to its Mastodon instance (new configuration format, see "API authentication") - the old format only keeps working together with INCLUDE_MASTODON_FEED_DEFAULT_INSTANCE
 * security: display names, content warnings, preview cards and media descriptions are shown as text, so they can no longer inject scripts
+* security: post content and link previews are cleaned with DOMPurify (bundled), and only http(s) links are used - a feed pointed at an untrusted server can no longer inject scripts
+* security: server-side requests use WordPress' safe HTTP API and never follow redirects; PHP curl is no longer required
 * note: clear your page cache after updating, and if you use auth, create a new Mastodon access token
 * thank you Sean Durnin (gidibao) for the responsible disclosure
 
