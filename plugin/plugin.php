@@ -261,9 +261,8 @@ function handle_feed_auth_request(\WP_REST_Request $request) {
     }
 
     $cacheKey = 'include_mastodon_feed_' . md5($url);
-    $options = [
-      'Content-Type: application/json',
-      'User-Agent: ' . get_user_agent(),
+    $headers = [
+      'Content-Type' => 'application/json',
     ];
     if(!empty($auth)) {
       $authConfig = get_auth_config($auth);
@@ -277,26 +276,28 @@ function handle_feed_auth_request(\WP_REST_Request $request) {
         return new \WP_Error('invalid_request', 'Auth token is not configured for this instance.', ['status' => 403]);
       }
       $authToken = $authConfig['token'];
-      $options[] = 'Authorization: Bearer ' . $authToken;
+      $headers['Authorization'] = 'Bearer ' . $authToken;
       $cacheKey .=  '_' . md5($auth.$authToken);
     }
 
     $response = cache_get($cacheKey);
     if(false === $response) {
-      $ch = curl_init();
-      curl_setopt($ch, CURLOPT_URL, $url);
-      curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-      curl_setopt($ch, CURLOPT_HTTPHEADER, $options);
-      $rawResponse = curl_exec($ch);
-      $error = false;
-      if (curl_errno($ch)) {
-          $error = curl_error($ch);
+      // wp_safe_remote_get() refuses local and private addresses, also after DNS lookup
+      $httpResponse = wp_safe_remote_get($url, [
+        'headers' => $headers,
+        'user-agent' => get_user_agent(),
+        'timeout' => 10,
+        // never follow redirects: the token must not travel to another host
+        'redirection' => 0,
+      ]);
+      if(is_wp_error($httpResponse)) {
+        return new \WP_Error('http_error', $httpResponse->get_error_message(), ['status' => 500]);
       }
-      curl_close($ch);
-
-      if(false !== $error) {
-        return new \WP_Error('curl_error', $error, ['status' => 500]);
+      $statusCode = (int) wp_remote_retrieve_response_code($httpResponse);
+      if($statusCode < 200 || $statusCode >= 300) {
+        return new \WP_Error('http_error', 'Mastodon API responded with status ' . $statusCode, ['status' => 502]);
       }
+      $rawResponse = wp_remote_retrieve_body($httpResponse);
 
       try {
         $response = json_decode($rawResponse);
@@ -451,10 +452,19 @@ function register_assets() {
     . '}';
   wp_add_inline_style('include-mastodon-feed', $inlineVars);
 
+  // sanitizes HTML from the Mastodon API before it is inserted (https://github.com/cure53/DOMPurify)
+  wp_register_script(
+    'include-mastodon-feed-dompurify',
+    plugins_url('assets/vendor/dompurify/purify.min.js', __FILE__),
+    [],
+    '3.5.2',
+    true
+  );
+
   wp_register_script(
     'include-mastodon-feed',
     plugins_url('assets/include-mastodon-feed.js', __FILE__),
-    [],
+    ['include-mastodon-feed-dompurify'],
     $jsVer,
     true
   );
@@ -551,9 +561,6 @@ function display_feed($atts) {
       return error('auth reference "' . esc_html(sanitize_text_field($atts['auth'])) . '" is not configured for instance "' . esc_html(sanitize_text_field($atts['instance'])) . '"');
     }
     $isAuth = true;
-    if (!function_exists('curl_init')) {
-      return 'webserver does not suppport PHP CURL - it is needed when using auth';
-    }
   }
 
   if(null === $feedType) {
@@ -561,7 +568,7 @@ function display_feed($atts) {
   }
 
   if('account' === $feedType) {
-    $apiUrl = 'https://'.urlencode($atts['instance']).'/api/v1/accounts/'.$atts['account'].'/statuses';
+    $apiUrl = 'https://'.urlencode($atts['instance']).'/api/v1/accounts/'.rawurlencode($atts['account']).'/statuses';
   }
   else if('tag' === $feedType) {
     $apiUrl = 'https://'.urlencode($atts['instance']).'/api/v1/timelines/tag/'.urlencode($atts['tag']);

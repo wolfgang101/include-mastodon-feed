@@ -13,6 +13,36 @@ const mastodonFeedEscapeHtml = function(text) {
   return elem.innerHTML;
 }
 
+// Only http(s) URLs from the API are used, so a crafted "javascript:" URL can't run code
+const mastodonFeedSafeUrl = function(url) {
+  if(typeof url !== 'string' || '' === url) {
+    return '';
+  }
+  try {
+    const parsed = new URL(url, window.location.href);
+    if('http:' === parsed.protocol || 'https:' === parsed.protocol) {
+      return parsed.href;
+    }
+  }
+  catch(e) {}
+  return '';
+}
+
+// API HTML (status content, embeds) is cleaned before it is inserted:
+// the configured instance might not be a trustworthy Mastodon server
+const mastodonFeedSanitizeHtml = function(html, allowIframes = false) {
+  if(typeof window.DOMPurify === 'undefined' || !window.DOMPurify.isSupported) {
+    // without the sanitizer, fall back to plain text rather than trusting the HTML
+    return mastodonFeedEscapeHtml(new DOMParser().parseFromString(html ?? '', 'text/html').body.textContent);
+  }
+  const config = {};
+  if(allowIframes) {
+    config.ADD_TAGS = ['iframe'];
+    config.ADD_ATTR = ['allow', 'allowfullscreen', 'frameborder', 'scrolling'];
+  }
+  return window.DOMPurify.sanitize(html ?? '', config);
+}
+
 const mastodonFeedEscapeHtmlAttribute = function(text) {
   return String(text ?? '')
     .replaceAll('&', '&amp;')
@@ -26,7 +56,7 @@ const mastodonFeedCreateElementErrorHint = function(message, url) {
   const hintElem = mastodonFeedCreateElement('p', 'hint');
   hintElem.textContent = message + ' ';
   const linkElem = mastodonFeedCreateElement('a');
-  linkElem.href = url;
+  linkElem.href = mastodonFeedSafeUrl(url);
   linkElem.textContent = 'Open on instance';
   hintElem.appendChild(linkElem);
   return hintElem;
@@ -34,19 +64,19 @@ const mastodonFeedCreateElementErrorHint = function(message, url) {
 
 const mastodonFeedCreateElementAccountLink = function(account) {
   let accountLinkElem = mastodonFeedCreateElement('a');
-  accountLinkElem.href = account.url;
+  accountLinkElem.href = mastodonFeedSafeUrl(account.url);
   accountLinkElem.setAttribute('aria-label', 'Link to Mastodon account of ' + account.display_name);
 
   let accountImageElem = mastodonFeedCreateElement('img', 'avatar');
-  accountImageElem.src = account.avatar_static;
+  accountImageElem.src = mastodonFeedSafeUrl(account.avatar_static);
   accountImageElem.loading = 'lazy';
   accountImageElem.alt = 'Mastodon avatar image of ' + account.display_name;
 
   accountLinkElem.addEventListener('mouseover', (event) => {
-    accountLinkElem.querySelector('.avatar').src = account.avatar;
+    accountLinkElem.querySelector('.avatar').src = mastodonFeedSafeUrl(account.avatar);
   });
   accountLinkElem.addEventListener('mouseout', (event) => {
-    accountLinkElem.querySelector('.avatar').src = account.avatar_static;
+    accountLinkElem.querySelector('.avatar').src = mastodonFeedSafeUrl(account.avatar_static);
   });
 
   accountLinkElem.appendChild(accountImageElem);
@@ -57,13 +87,13 @@ const mastodonFeedCreateElementAccountLink = function(account) {
       displayName = mastodonFeedInjectEmoji(displayName, emoji);
     });
   }
-  accountLinkElem.innerHTML += ' ' + displayName;
+  accountLinkElem.insertAdjacentHTML('beforeend', ' ' + mastodonFeedSanitizeHtml(displayName));
   return accountLinkElem;
 }
 
 const mastodonFeedCreateElementPermalink = function(status, label, ariaLabel) {
   let linkElem = mastodonFeedCreateElement('a');
-  linkElem.href = status.url;
+  linkElem.href = mastodonFeedSafeUrl(status.url);
   linkElem.appendChild(document.createTextNode(label));
   linkElem.setAttribute('aria-label', ariaLabel);
   return linkElem;
@@ -81,12 +111,12 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
       if('full' !== options.images.size && null !== media.preview_url) {
         imageUrl = media.preview_url;
       }
-      mediaElemImgLink.href = status.url;
+      mediaElemImgLink.href = mastodonFeedSafeUrl(status.url);
       if('image' === options.images.link) {
-        mediaElemImgLink.href = media.remote_url ?? media.url;
+        mediaElemImgLink.href = mastodonFeedSafeUrl(media.remote_url ?? media.url);
       }
       let mediaElemImgImage = mastodonFeedCreateElement('img');
-      mediaElemImgImage.src = imageUrl;
+      mediaElemImgImage.src = mastodonFeedSafeUrl(imageUrl);
       mediaElemImgImage.loading = 'lazy';
       if(null === media.description) {
         mediaElemImgImage.alt = 'Image attachment of Mastodon post';
@@ -95,7 +125,7 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
         mediaElemImgImage.alt = media.description;
       }
       if(!options.images.preserveImageAspectRatio) {
-        mediaElemImgLink.style.backgroundImage = 'url("' + imageUrl + '")';
+        mediaElemImgLink.style.backgroundImage = 'url(' + JSON.stringify(mastodonFeedSafeUrl(imageUrl)) + ')';
         mediaElemImgImage.style.width = '100%';
         mediaElemImgImage.style.height = '100%';
         mediaElemImgImage.style.opacity = 0;
@@ -105,13 +135,13 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
     }
     else if('gifv' == media.type) {
       let mediaElemGifvLink = mastodonFeedCreateElement('a');
-      mediaElemGifvLink.href = status.url;
+      mediaElemGifvLink.href = mastodonFeedSafeUrl(status.url);
       let mediaElemGifv = mastodonFeedCreateElement('video', 'requiresInteraction');
       if(null === media.remote_url) {
-        mediaElemGifv.src = media.url;
+        mediaElemGifv.src = mastodonFeedSafeUrl(media.url);
       }
       else {
-        mediaElemGifv.src = media.remote_url;
+        mediaElemGifv.src = mastodonFeedSafeUrl(media.remote_url);
       }
       mediaElemGifv.loop = true;
       mediaElemGifv.muted = 'muted';
@@ -139,9 +169,9 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
       else {
         const mediaElemImgLink = mastodonFeedCreateElement('a');
         const imageUrl = media.preview_url;
-        mediaElemImgLink.href = status.url;
+        mediaElemImgLink.href = mastodonFeedSafeUrl(status.url);
         const mediaElemImgImage = mastodonFeedCreateElement('img');
-        mediaElemImgImage.src = imageUrl;
+        mediaElemImgImage.src = mastodonFeedSafeUrl(imageUrl);
         mediaElemImgImage.loading = 'lazy';
         if(null === media.description) {
           mediaElemImgImage.alt = 'Video attachment of Mastodon post';
@@ -153,9 +183,9 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
           event.stopPropagation();
           event.preventDefault();
           const videoElem = mastodonFeedCreateElement('video');
-          videoElem.src = media.url;
+          videoElem.src = mastodonFeedSafeUrl(media.url);
           if(null == media.url) {
-            videoElem.src = media.remote_url;
+            videoElem.src = mastodonFeedSafeUrl(media.remote_url);
           }
           videoElem.controls = true;
           videoElem.autoplay = true;
@@ -178,13 +208,13 @@ const mastodonFeedCreateElementMediaAttachments = function(status, options) {
       else {
         const mediaElemAudioWrapper = mastodonFeedCreateElement('div');
         if(null !== media.preview_url) {
-          mediaElemAudioWrapper.style.backgroundImage = 'url("' + media.preview_url + '")';
+          mediaElemAudioWrapper.style.backgroundImage = 'url(' + JSON.stringify(mastodonFeedSafeUrl(media.preview_url)) + ')';
           mediaElemAudioWrapper.classList.add('has-preview');
         }
         const audioElem = mastodonFeedCreateElement('audio');
-        audioElem.src = media.url;
+        audioElem.src = mastodonFeedSafeUrl(media.url);
         if(null == media.url) {
-          audioElem.src = media.remote_url;
+          audioElem.src = mastodonFeedSafeUrl(media.remote_url);
         }
         audioElem.controls = true;
         audioElem.addEventListener('error', () => {
@@ -226,7 +256,7 @@ const mastodonFeedCreateElementPreviewCard = function(card)  {
       else {
         cardElemImage.alt = card.image_description;
       }
-      cardElemImage.src = card.image;
+      cardElemImage.src = mastodonFeedSafeUrl(card.image);
       cardElemImage.loading = 'lazy';
       cardElemImageWrapper.appendChild(cardElemImage);
       cardElemMeta.appendChild(cardElemImageWrapper);
@@ -245,14 +275,14 @@ const mastodonFeedCreateElementPreviewCard = function(card)  {
     }
     else {
       let cardElemLink = mastodonFeedCreateElement('a');
-      cardElemLink.href = card.url;
+      cardElemLink.href = mastodonFeedSafeUrl(card.url);
       cardElemLink.setAttribute('aria-label', 'Link embedded in Mastodon post');
       cardElemLink.appendChild(cardElemMeta);
       cardElem.appendChild(cardElemLink);
     }
   }
   else {
-    cardElem.innerHTML = card.html;
+    cardElem.innerHTML = mastodonFeedSanitizeHtml(card.html, true);
   }
   return cardElem;
 }
@@ -273,7 +303,7 @@ const mastodonFeedCreateElementTimeinfo = function(status, options, url = false)
 const mastodonFeedInjectEmoji = function(string, emoji) {
   // the result is used as HTML, so escape the values that end up in attributes
   const shortcode = mastodonFeedEscapeHtmlAttribute(emoji.shortcode);
-  return string.replaceAll(':' + emoji.shortcode + ':', '<img class="emoji" src="' + mastodonFeedEscapeHtmlAttribute(emoji.url) + '" title="' + shortcode + '" />');
+  return string.replaceAll(':' + emoji.shortcode + ':', '<img class="emoji" src="' + mastodonFeedEscapeHtmlAttribute(mastodonFeedSafeUrl(emoji.url)) + '" title="' + shortcode + '" />');
 }
 
 const mastodonFeedRenderStatuses = function(statuses, rootElem, options) {
@@ -364,7 +394,7 @@ const mastodonFeedRenderStatuses = function(statuses, rootElem, options) {
           renderContent = mastodonFeedInjectEmoji(renderContent, emoji);
         });
       }
-      contentElem.innerHTML += renderContent;
+      contentElem.insertAdjacentHTML('beforeend', mastodonFeedSanitizeHtml(renderContent));
 
       // handle media attachments
       if(showStatus.media_attachments.length > 0) {
@@ -431,8 +461,8 @@ const mastodonFeedLoad = function(url, elementId, options) {
         for(let i = 0; i < statuses.length; i++) {
           let includeStatus = true;
           if(statuses[i].mentions.length > 0) {
-            const statusContent = document.createElement('div');
-            statusContent.innerHTML = statuses[i].content;
+            // parsed into an inert document: nothing in it loads or runs
+            const statusContent = new DOMParser().parseFromString(statuses[i].content, 'text/html').body;
             const mentionUsername = statuses[i].mentions[0].acct.split('@')[0];
             const plainTextContent = statusContent.textContent || statusContent.innerText;
             if(plainTextContent.substring(1, ('@' + mentionUsername).length) == mentionUsername) {
