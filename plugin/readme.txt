@@ -214,6 +214,7 @@ Upgrading from 2.1.3 or older: the old format (`'your_key_name' => 'auth_token_v
 = 2.2.1 =
 * security: the custom texts of the shortcode (text-noStatuses, text-showContent, text-permalinkPre, text-permalinkPost, text-edited) could carry escaped HTML that ran in the visitor's browser - they are now escaped for JavaScript too (exploiting it needed an account that can write posts)
 * thank you again Sean Durnin (gidibao) for the responsible disclosure
+* note: the fixes were verified by hand; Claude AI was used for finding, testing and reviewing them
 
 = 2.2.0 =
 * security: the REST endpoint only fetches feed URLs generated and signed by your site - it could be used to send your auth token to any server
@@ -224,6 +225,7 @@ Upgrading from 2.1.3 or older: the old format (`'your_key_name' => 'auth_token_v
 * fix: cached and authenticated feeds now also load on sites without pretty permalinks (they failed with a 404 before)
 * note: clear your page cache after updating, and if you use auth, create a new Mastodon access token
 * thank you Sean Durnin (gidibao) for the responsible disclosure
+* note: the fixes were verified by hand; Claude AI was used for finding, testing and reviewing them
 
 = 2.1.3 =
 * feat: add User-Agent header when going through PHP (auth only) - which enables GoToSocial compatibility (thank you @chris@hallo.ween.de)
