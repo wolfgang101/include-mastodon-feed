@@ -4,7 +4,7 @@ Tags: mastodon, status, feed, adopt-me
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 2.2.0
+Stable tag: 2.2.1
 License: MIT
 License URI: https://directory.fsf.org/wiki/License:Expat
 
@@ -210,6 +210,10 @@ Upgrading from 2.1.3 or older: the old format (`'your_key_name' => 'auth_token_v
 * No screenshots
 
 == Changelog ==
+
+= 2.2.1 =
+* security: the custom texts of the shortcode (text-noStatuses, text-showContent, text-permalinkPre, text-permalinkPost, text-edited) could carry escaped HTML that ran in the visitor's browser - they are now escaped for JavaScript too (exploiting it needed an account that can write posts)
+* thank you again Sean Durnin (gidibao) for the responsible disclosure
 
 = 2.2.0 =
 * security: the REST endpoint only fetches feed URLs generated and signed by your site - it could be used to send your auth token to any server
