@@ -15,7 +15,7 @@
             "step": "installPlugin",
             "pluginZipFile": {
                 "resource": "url",
-                "url": "https:\/\/downloads.wordpress.org\/plugin\/include-mastodon-feed.2.2.0.zip"
+                "url": "https:\/\/downloads.wordpress.org\/plugin\/include-mastodon-feed.2.2.1.zip"
             },
             "options": {
                 "activate": true
