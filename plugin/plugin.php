@@ -332,6 +332,12 @@ function cache_get($key) {
   return false;
 }
 
+// Escapes a text for HTML and then for JavaScript. esc_html() alone keeps backslashes, so a
+// shortcode attribute with "\\u003c" would become "<" in the script and run as HTML.
+function js_string($text) {
+  return wp_json_encode(esc_html((string) $text), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT);
+}
+
 function error($msg) {
   return '<strong>include-mastodon-feed: </strong> ' . $msg;
 }
@@ -637,7 +643,7 @@ function display_feed($atts) {
           linkTarget: "<?php echo esc_js(filter_var( $atts['linktarget'], FILTER_UNSAFE_RAW )); ?>",
           showPreviewCards: <?php echo (filter_var( $atts['showpreviewcards'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ? "true" : "false"); ?>,
           excludeConversationStarters: <?php echo (filter_var( $atts['excludeconversationstarters'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ? "true" : "false"); ?>,
-          excludeTags: "<?php echo esc_html( $atts['excludetags'] ); ?>",
+          excludeTags: <?php echo js_string( $atts['excludetags'] ); ?>,
           content: {
             hideStatusMeta: <?php echo (filter_var( $atts['hidestatusmeta'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ? "true" : "false"); ?>,
             hideDateTime: <?php echo (filter_var( $atts['hidedatetime'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ? "true" : "false"); ?>
@@ -648,13 +654,13 @@ function display_feed($atts) {
             link: "<?php echo ( "image" === $atts['imagelink'] ? "image" : "status" ); ?>",
           },
           text: {
-            boosted: "<?php echo esc_html( $atts['text-boosted'] ); ?>",
-            noStatuses: "<?php echo esc_html( $atts['text-nostatuses'] ); ?>",
+            boosted: <?php echo js_string( $atts['text-boosted'] ); ?>,
+            noStatuses: <?php echo js_string( $atts['text-nostatuses'] ); ?>,
             viewOnInstance: "<?php echo esc_js( $atts['text-viewoninstance'] ); ?>",
-            showContent: "<?php echo esc_html( $atts['text-showcontent'] ); ?>",
-            permalinkPre: "<?php echo esc_html( $atts['text-permalinkpre'] ); ?>",
-            permalinkPost: "<?php echo esc_html( $atts['text-permalinkpost'] ); ?>",
-            edited: "<?php echo esc_html( $atts['text-edited'] ); ?>",
+            showContent: <?php echo js_string( $atts['text-showcontent'] ); ?>,
+            permalinkPre: <?php echo js_string( $atts['text-permalinkpre'] ); ?>,
+            permalinkPost: <?php echo js_string( $atts['text-permalinkpost'] ); ?>,
+            edited: <?php echo js_string( $atts['text-edited'] ); ?>,
           },
           localization: {
             date: {
