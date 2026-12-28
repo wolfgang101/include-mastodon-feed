@@ -2,6 +2,9 @@
 
 ![](assets/banner-772x250.png)
 
+> [!IMPORTANT]
+> **Looking for a new maintainer.** This plugin is in maintenance mode: bugs and compatibility issues will still be fixed, but no new features will be added. If you would like to take over the plugin, please [open an issue](https://github.com/wolfgang101/include-mastodon-feed/issues).
+
 Plugin that provides a Gutenberg block and an `[include-mastodon-feed]` shortcode to easily integrate mastodon feeds into wordpress pages. Supports personal and tag feeds.
 
 Account and post images are lazy loaded if preserveImageAspectRatio is set to true (default: false).
