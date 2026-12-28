@@ -362,7 +362,9 @@ const mastodonFeedRenderStatuses = function(statuses, rootElem, options) {
         let boostElem = mastodonFeedCreateElement('div', 'account');
         let boostAccountLink = mastodonFeedCreateElementAccountLink(showStatus.account);
         boostElem.appendChild(boostAccountLink);
-        boostElem.appendChild(mastodonFeedCreateElementTimeinfo(showStatus, options, showStatus.url));
+        if(!options.content.hideStatusMeta && !options.content.hideDateTime) {
+          boostElem.appendChild(mastodonFeedCreateElementTimeinfo(showStatus, options, showStatus.url));
+        }
 
         contentWrapperElem.appendChild(boostElem);
       }
